@@ -1,290 +1,197 @@
 # CRUD Master
 
-## Overview
+A small movie streaming platform split into three Python microservices, each one
+running in its own Vagrant virtual machine.
 
-CRUD Master is a microservices-based movie platform composed of:
+![Architecture](docs/assets/crud-master-diagram.png)
 
-- **API Gateway** (entry point — port 8000)
-- **Inventory API** (CRUD + PostgreSQL — port 8080)
-- **Billing API** (RabbitMQ consumer + PostgreSQL — no HTTP)
-
-The system demonstrates synchronous (HTTP) and asynchronous (message queue) communication.
-
-![App Diagram](docs/assets/crud-master-diagram.png)
-
----
-
-## Architecture
-
-- Gateway → Inventory (HTTP)
-- Gateway → Billing (RabbitMQ, async)
-
-### Services (VMs)
-
-| VM | Service | IP | Port |
+| Service | What it does | VM | Address |
 |---|---|---|---|
-| `inventory-vm` | Inventory API + `movies_db` | 192.168.56.10 | 8080 |
-| `billing-vm` | Billing API + `billing_db` + RabbitMQ | 192.168.56.11 | 5672 |
-| `gateway-vm` | API Gateway | 192.168.56.12 | 8000 |
+| **API Gateway** | Single entry point for clients. Forwards `/api/movies` to Inventory over HTTP and pushes `/api/billing` orders to RabbitMQ. | `gateway-vm` | `192.168.56.12:8000` |
+| **Inventory API** | REST CRUD API for movies, stored in PostgreSQL (`movies_db`). | `inventory-vm` | `192.168.56.10:8080` |
+| **Billing API** | No HTTP. Reads orders from the RabbitMQ queue `billing_queue` and saves them in PostgreSQL (`billing_db`). | `billing-vm` | RabbitMQ on `192.168.56.11:5672` |
 
----
+## Stack
 
-## Tech Stack
+- **Python 3 + Flask**: HTTP for the gateway and the inventory
+- **SQLAlchemy**: ORM for both databases
+- **PostgreSQL**: one database per service
+- **RabbitMQ + pika**: message queue between the gateway and billing
+- **PM2**: keeps the three Python apps running and restarts them if they crash
+- **Vagrant + VirtualBox**: one Ubuntu 22.04 VM per service
 
-- Python 3 / Flask
-- SQLAlchemy (ORM)
-- PostgreSQL
-- RabbitMQ (pika)
-- PM2 (process manager)
-- Vagrant + VirtualBox
+## Run it
 
----
-
-## Project Structure
-
-```
-.
-├── README.md
-├── AI_CONTEXT.md
-├── Makefile
-├── config.yaml
-├── .env
-├── Vagrantfile
-├── scripts/
-│   ├── common.sh
-│   ├── install_vagrant.sh
-│   ├── inventory.sh
-│   ├── billing.sh
-│   └── gateway.sh
-├── srcs/
-│   ├── api-gateway-app/
-│   │   ├── app/
-│   │   │   ├── __init__.py      # create_app() factory
-│   │   │   ├── config.py
-│   │   │   ├── mq.py            # RabbitMQ publisher
-│   │   │   ├── routes.py
-│   │   │   └── models.py
-│   │   ├── requirements.txt
-│   │   ├── server.py
-│   │   └── .env.example
-│   ├── billing-app/
-│   │   ├── app/
-│   │   │   ├── __init__.py      # create_app() factory (no HTTP routes)
-│   │   │   ├── config.py
-│   │   │   ├── consumer.py      # RabbitMQ consumer
-│   │   │   ├── db.py
-│   │   │   └── models.py
-│   │   ├── requirements.txt
-│   │   ├── server.py
-│   │   └── .env.example
-│   └── inventory-app/
-│       ├── app/
-│       │   ├── __init__.py      # create_app() factory
-│       │   ├── config.py
-│       │   ├── db.py
-│       │   ├── models.py
-│       │   └── routes.py
-│       ├── requirements.txt
-│       ├── server.py
-│       └── .env.example
-└── docs/
-    ├── API-Docs.md
-    ├── postman-collection.json
-    └── ...
-```
-
----
-
-## Environment Variables
-
-All credentials are defined in `.env` (root of the project). No credentials are hardcoded.
-
-| Variable | Description | Example |
-|---|---|---|
-| `DB_USER` | PostgreSQL user for both DBs | `appuser` |
-| `DB_PASSWORD` | PostgreSQL password | `apppass` |
-| `INVENTORY_URL` | URL of the Inventory API | `http://192.168.56.10:8080` |
-| `RABBITMQ_URL` | RabbitMQ connection string | `amqp://guest:guest@192.168.56.11:5672/` |
-
----
-
-## Configuration (`config.yaml`)
-
-[`config.yaml`](config.yaml) is the single source of truth for service topology. It is parsed by [`scripts/common.sh`](scripts/common.sh:1) during VM provisioning and exported as environment variables (e.g. `INVENTORY_HOST`, `INVENTORY_PORT`, `BILLING_DATABASE`, etc.) so that provisioning scripts and apps can reference a single config file instead of hardcoding values.
-
-| Section | Key | Description |
-|---|---|---|
-| `services.inventory` | `host` | Inventory VM IP |
-| `services.inventory` | `port` | Inventory API port |
-| `services.inventory` | `database` | Inventory DB name |
-| `services.inventory` | `database_user` | DB user |
-| `services.inventory` | `database_table` | Table name |
-| `services.inventory` | `endpoints` | List of Inventory API endpoints |
-| `services.billing` | `host` | Billing VM IP |
-| `services.billing` | `port` | RabbitMQ port |
-| `services.billing` | `database` | Billing DB name |
-| `services.billing` | `queue` | RabbitMQ queue name |
-| `services.gateway` | `host` | Gateway VM IP |
-| `services.gateway` | `port` | Gateway port |
-| `services.gateway` | `routes` | Gateway routing table |
-
----
-
-## Quick Start
-
-### Prerequisites
-
-- Vagrant
-- VirtualBox
-
-### 1. Start all VMs
+Requirements on your machine: VirtualBox, Vagrant and Postman.
 
 ```bash
-make up
-# or: vagrant up
+vagrant up                    # creates and provisions the 3 VMs (takes a few minutes the first time)
+vagrant status                # gateway-vm, inventory-vm and billing-vm should be "running"
+vagrant ssh <vm-name>         # open a shell in a VM
 ```
 
-### 2. Check status
-
-```bash
-make status
-# or: vagrant status
-```
-
-### 3. SSH into a VM
-
-```bash
-make ssh-gateway
-make ssh-inventory
-make ssh-billing
-# or: vagrant ssh <vm-name>
-```
-
----
-
-## Makefile Reference
-
-| Command | Description |
-|---|---|
-| `make up` | Start all VMs (`vagrant up`) |
-| `make halt` | Stop all VMs (`vagrant halt`) |
-| `make status` | Show VM status (`vagrant status`) |
-| `make ssh-gateway` | SSH into `gateway-vm` |
-| `make ssh-inventory` | SSH into `inventory-vm` |
-| `make ssh-billing` | SSH into `billing-vm` |
-| `make destroy` | Destroy all VMs (`vagrant destroy -f`) |
-| `make clean` | Remove `venv/`, `__pycache__/`, `*.pyc` files |
-| `make install` | Install Vagrant + VirtualBox (Ubuntu/Debian) |
-| `make test` | Run local smoke tests (requires services running) |
-
----
-
-## API Usage
-
-### Base URL (Gateway)
-
-```
-http://192.168.56.12:8000
-```
-
-### Inventory (via Gateway → HTTP)
-
-| Method | Endpoint | Description |
-|---|---|---|
-| `GET` | `/api/movies` | List all movies |
-| `GET` | `/api/movies?title=<name>` | Filter movies by title |
-| `POST` | `/api/movies` | Create a movie |
-| `GET` | `/api/movies/<id>` | Get a movie by ID |
-| `PUT` | `/api/movies/<id>` | Update a movie |
-| `DELETE` | `/api/movies/<id>` | Delete a movie |
-| `DELETE` | `/api/movies` | Delete all movies |
-
-### Billing (via Gateway → RabbitMQ)
-
-| Method | Endpoint | Description |
-|---|---|---|
-| `POST` | `/api/billing` | Publish billing order to queue |
-
-Example:
-
-```json
-{
-  "user_id": "3",
-  "number_of_items": 5,
-  "total_amount": 180.0
-}
-```
-
----
-
-## Testing
-
-Import the Postman collection from [`docs/postman-collection.json`](docs/postman-collection.json).
-
-The collection includes one test per endpoint covering:
-
-- CRUD operations on the Inventory API
-- Billing message posting via the Gateway
-- Queue persistence (Billing down → messages queued)
-- Service restart recovery (Billing up → pending messages processed)
-
----
-
-## Process Management (PM2)
-
-Inside any VM:
+Inside a VM, the apps are managed with PM2:
 
 ```bash
 sudo pm2 list
-sudo pm2 stop <app_name>
-sudo pm2 restart <app_name>
+sudo pm2 stop billing_app     # app names: gateway_app, inventory_app, billing_app
+sudo pm2 start billing_app
+sudo pm2 logs billing_app
 ```
 
-Service names: `inventory`, `billing`, `gateway`
+To stop everything use `vagrant halt`. To start again from scratch use `vagrant destroy -f`.
 
----
+## Environment variables
 
-## Key Behavior
+All configuration and credentials live in [`.env`](.env). The source code has no
+credentials in it. The `Vagrantfile` reads `.env` and passes every variable to the
+provisioning scripts. PM2 starts the apps from those scripts, so the apps get the
+variables and read them with `os.environ`.
 
-- **Gateway** is always available — it never depends on Billing being up
-- **Inventory** is synchronous (HTTP)
-- **Billing** is asynchronous (RabbitMQ) — no HTTP API exposed
-- Messages persist in the queue if Billing is down; processed on restart
+| Variable | Used by | Description |
+|---|---|---|
+| `INVENTORY_IP`, `BILLING_IP`, `GATEWAY_IP` | Vagrant, gateway | Private IP of each VM |
+| `INVENTORY_PORT` | inventory, gateway | Port of the Inventory API (8080) |
+| `GATEWAY_PORT` | gateway | Port of the API Gateway (8000) |
+| `RABBITMQ_PORT` | gateway, billing | RabbitMQ port (5672) |
+| `INVENTORY_DB_NAME`, `INVENTORY_DB_USER`, `INVENTORY_DB_PASSWORD` | inventory | PostgreSQL database and user on `inventory-vm` |
+| `BILLING_DB_NAME`, `BILLING_DB_USER`, `BILLING_DB_PASSWORD` | billing | PostgreSQL database and user on `billing-vm` |
+| `RABBITMQ_USER`, `RABBITMQ_PASSWORD` | gateway, billing | RabbitMQ user (also used for the web UI) |
+| `RABBITMQ_QUEUE` | gateway, billing | Queue name (`billing_queue`) |
 
----
+> The `.env` file is committed because the subject asks for it. In a real project it must never be committed.
 
-## Run Services Manually (local development, no VMs)
+## API
+
+Every request goes through the gateway: `http://192.168.56.12:8000`.
+
+| Method | Path | Description |
+|---|---|---|
+| GET | `/api/movies` | List all movies |
+| GET | `/api/movies?title=name` | List the movies whose title contains `name` |
+| POST | `/api/movies` | Create a movie: `{"title": "...", "description": "..."}` |
+| DELETE | `/api/movies` | Delete all movies |
+| GET | `/api/movies/<id>` | Get one movie |
+| PUT | `/api/movies/<id>` | Update one movie |
+| DELETE | `/api/movies/<id>` | Delete one movie |
+| POST | `/api/billing` | Queue an order: `{"user_id": "3", "number_of_items": "5", "total_amount": "180"}` |
+
+The full OpenAPI documentation of the gateway is in [`docs/openapi.yaml`](docs/openapi.yaml).
+You can open it in [Swagger Editor](https://editor.swagger.io).
+
+### Databases
+
+`movies_db`, table `movies`:
+
+| Column | Type |
+|---|---|
+| `id` | integer, auto-generated primary key |
+| `title` | varchar(255), required |
+| `description` | text |
+
+`billing_db`, table `orders`:
+
+| Column | Type |
+|---|---|
+| `id` | integer, auto-generated primary key |
+| `user_id` | integer |
+| `number_of_items` | integer |
+| `total_amount` | numeric(10, 2) |
+
+The tables are created by the apps when they start (`create_all`).
+
+## Testing
+
+### Postman
+
+Import [`docs/postman-collection.json`](docs/postman-collection.json) into Postman and
+run the collection. It has a test for every endpoint. The `GATEWAY_URL` variable
+points to `http://192.168.56.12:8000`.
+
+### Billing resilience
 
 ```bash
-# Inventory
+curl -X POST http://192.168.56.12:8000/api/billing/ -H "Content-Type: application/json" \
+     -d '{"user_id": "20", "number_of_items": "99", "total_amount": "250"}'
+
+vagrant ssh billing-vm
+sudo pm2 stop billing_app
+# send another order with user_id 22 from the host: the gateway still answers 200
+sudo rabbitmqctl list_queues name messages      # billing_queue has 1 message waiting
+sudo -u postgres psql -d billing_db -c "TABLE orders;"   # user 22 is not there yet
+sudo pm2 start billing_app
+sudo -u postgres psql -d billing_db -c "TABLE orders;"   # user 22 is now there
+```
+
+You can also publish messages by hand with the RabbitMQ web UI at
+`http://192.168.56.11:15672`. Log in with `RABBITMQ_USER` / `RABBITMQ_PASSWORD`, open
+*Queues → billing_queue → Publish message*, and send a JSON body.
+
+### Run a service without Vagrant
+
+Each app also starts with `python server.py`. It needs PostgreSQL and RabbitMQ
+running locally and the variables from `.env` exported:
+
+```bash
 cd srcs/inventory-app
-cp .env.example .env
-# edit .env with local DB credentials
 python3 -m venv venv && source venv/bin/activate
 pip install -r requirements.txt
-python server.py
-
-# Billing
-cd srcs/billing-app
-cp .env.example .env
-python3 -m venv venv && source venv/bin/activate
-pip install -r requirements.txt
-python server.py
-
-# Gateway
-cd srcs/api-gateway-app
-cp .env.example .env
-python3 -m venv venv && source venv/bin/activate
-pip install -r requirements.txt
+set -a && source ../../.env && set +a
 python server.py
 ```
 
----
+## Project structure
 
-## Design Choices
+```
+.
+├── .env                        # configuration and credentials
+├── Vagrantfile                 # the 3 VMs
+├── scripts/
+│   ├── common.sh               # every VM: Python, Node.js, PM2
+│   ├── inventory.sh            # PostgreSQL + movies_db + inventory_app
+│   ├── billing.sh              # PostgreSQL + billing_db + RabbitMQ + billing_app
+│   └── gateway.sh              # gateway_app
+├── srcs/
+│   ├── api-gateway-app/
+│   │   ├── app/__init__.py     # Flask app
+│   │   ├── app/routes.py       # HTTP proxy to inventory + RabbitMQ publisher
+│   │   ├── requirements.txt
+│   │   └── server.py
+│   ├── inventory-app/
+│   │   ├── app/__init__.py     # Flask app + database connection
+│   │   ├── app/models.py       # Movie table
+│   │   ├── app/routes.py       # CRUD endpoints
+│   │   ├── requirements.txt
+│   │   └── server.py
+│   └── billing-app/
+│       ├── app/models.py       # Order table
+│       ├── app/consumer.py     # RabbitMQ consumer
+│       ├── requirements.txt
+│       └── server.py
+└── docs/
+    ├── openapi.yaml            # gateway API documentation
+    └── postman-collection.json # Postman tests
+```
 
-- **No hardcoded credentials** — all configuration via `.env`
-- **Billing has no HTTP API** — exclusively message-driven via RabbitMQ
-- **Durable queue + manual ACK** — no message loss on consumer restart
-- **Each service isolated in its own VM** — clear separation of concerns
-- **`app.config.from_object(Config)`** used consistently across all three services
+## Design choices
+
+- **One VM per service**, as the subject asks. Each database sits on the same VM as
+  the only service that uses it, so it is only reached through `localhost`.
+- **The gateway does not check movie requests.** It forwards the method, path, query
+  string and body to the Inventory API and sends back the same status code and body.
+- **Billing goes through RabbitMQ only.** The gateway publishes and answers right
+  away, so billing requests still work while the Billing API is stopped.
+- **No message is lost.** The queue is durable and messages are published as
+  persistent, so they survive a RabbitMQ restart. The consumer acknowledges a message
+  only after the order is saved. If the consumer crashes before that, RabbitMQ sends
+  the message again. `prefetch_count=1` means it takes one message at a time.
+- **Invalid messages are rejected, not retried.** If a message is not valid JSON or a
+  field is missing or not a number, the consumer logs it and rejects it, so a bad
+  message cannot block the queue.
+- **A dedicated RabbitMQ user.** The default `guest` user can only connect from
+  localhost, so the gateway VM uses its own user from `.env`.
+- **Billing has no Flask.** It has no HTTP endpoint, so it uses plain SQLAlchemy and pika.
+- **The provisioning scripts can run again** (`vagrant provision`) without errors: users,
+  databases and PM2 apps are only created when they are missing.
+- **PM2 runs as root** with a systemd startup hook, so `sudo pm2 list` shows the apps
+  and they come back after `vagrant reload`.
