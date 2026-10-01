@@ -1,0 +1,193 @@
+openapi: 3.0.3
+info:
+  title: CRUD Master - API Gateway
+  version: 1.0.0
+  description: |
+    Single entry point of the movie streaming platform.
+
+    - `/api/movies` requests are forwarded over HTTP to the Inventory API, and its
+      response (status code and body) is returned without modification.
+    - `/api/billing` requests are published to the RabbitMQ queue `billing_queue`
+      and processed later by the Billing API. They are accepted even when the
+      Billing API is stopped.
+
+    Trailing slashes are accepted on every path (`/api/movies/` = `/api/movies`).
+servers:
+  - url: http://192.168.56.12:8000
+    description: gateway-vm
+
+tags:
+  - name: Movies
+    description: Forwarded to the Inventory API (HTTP)
+  - name: Billing
+    description: Published to RabbitMQ for the Billing API
+
+paths:
+  /api/movies:
+    get:
+      tags: [Movies]
+      summary: List all movies
+      description: Returns every movie, or only those whose title contains `title` (case-insensitive).
+      parameters:
+        - name: title
+          in: query
+          required: false
+          schema: { type: string }
+          example: Inception
+      responses:
+        "200":
+          description: List of movies
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Movie" }
+        "502": { $ref: "#/components/responses/InventoryDown" }
+    post:
+      tags: [Movies]
+      summary: Create a movie
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MovieInput" }
+            example: { title: A new movie, description: Very short description }
+      responses:
+        "201":
+          description: The created movie
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Movie" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "502": { $ref: "#/components/responses/InventoryDown" }
+    delete:
+      tags: [Movies]
+      summary: Delete all movies
+      responses:
+        "200":
+          description: All movies deleted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Message" }
+              example: { message: 3 movie(s) deleted }
+        "502": { $ref: "#/components/responses/InventoryDown" }
+
+  /api/movies/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer }
+    get:
+      tags: [Movies]
+      summary: Get one movie by id
+      responses:
+        "200":
+          description: The movie
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Movie" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "502": { $ref: "#/components/responses/InventoryDown" }
+    put:
+      tags: [Movies]
+      summary: Update one movie by id
+      description: Only the fields present in the body are changed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MovieInput" }
+            example: { title: An updated movie, description: Updated description }
+      responses:
+        "200":
+          description: The updated movie
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Movie" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "502": { $ref: "#/components/responses/InventoryDown" }
+    delete:
+      tags: [Movies]
+      summary: Delete one movie by id
+      responses:
+        "200":
+          description: Movie deleted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Message" }
+              example: { message: Movie 1 deleted }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "502": { $ref: "#/components/responses/InventoryDown" }
+
+  /api/billing:
+    post:
+      tags: [Billing]
+      summary: Queue a billing order
+      description: |
+        The body is published as a JSON message to `billing_queue`. The Billing API
+        reads it, stores it in the `orders` table of `billing_db`, then acknowledges it.
+        A `200` only means the message is queued, not that it is already in the database.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Order" }
+            example: { user_id: "20", number_of_items: "99", total_amount: "250" }
+      responses:
+        "200":
+          description: Message queued
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Message" }
+              example: { message: Message posted }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "503":
+          description: RabbitMQ is unreachable
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Message" }
+
+components:
+  schemas:
+    Movie:
+      type: object
+      properties:
+        id: { type: integer, example: 1 }
+        title: { type: string, example: A new movie }
+        description: { type: string, nullable: true, example: Very short description }
+    MovieInput:
+      type: object
+      required: [title]
+      properties:
+        title: { type: string }
+        description: { type: string }
+    Order:
+      type: object
+      required: [user_id, number_of_items, total_amount]
+      properties:
+        user_id: { oneOf: [{ type: string }, { type: integer }], example: "20" }
+        number_of_items: { oneOf: [{ type: string }, { type: integer }], example: "99" }
+        total_amount: { oneOf: [{ type: string }, { type: number }], example: "250" }
+    Message:
+      type: object
+      properties:
+        message: { type: string }
+  responses:
+    BadRequest:
+      description: Missing or invalid JSON body
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Message" }
+    NotFound:
+      description: No movie with this id
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Message" }
+          example: { message: Not found }
+    InventoryDown:
+      description: The Inventory API is unreachable
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Message" }

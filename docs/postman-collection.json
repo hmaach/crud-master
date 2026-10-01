@@ -1,7 +1,7 @@
 {
   "info": {
-    "name": "CRUD Master - API Collection",
-    "description": "Postman collection for the CRUD Master microservices platform. Covers Inventory API (via Gateway) and Billing API (via Gateway → RabbitMQ).",
+    "name": "CRUD Master",
+    "description": "Tests for every endpoint of the API Gateway. Run the folders in order.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
@@ -9,75 +9,7 @@
       "name": "Inventory API",
       "item": [
         {
-          "name": "Get All Movies",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{GATEWAY_URL}}/api/movies",
-              "host": ["{{GATEWAY_URL}}"],
-              "path": ["api", "movies"]
-            }
-          },
-          "response": [],
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "exec": [
-                  "pm.test('Status code is 200', function () {",
-                  "    pm.response.to.have.status(200);",
-                  "});",
-                  "pm.test('Response is an array', function () {",
-                  "    var json = pm.response.json();",
-                  "    pm.expect(Array.isArray(json)).to.be.true;",
-                  "});"
-                ],
-                "type": "text/javascript"
-              }
-            }
-          ]
-        },
-        {
-          "name": "Get All Movies (Filter by Title)",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{GATEWAY_URL}}/api/movies?title=Inception",
-              "host": ["{{GATEWAY_URL}}"],
-              "path": ["api", "movies"],
-              "query": [
-                {
-                  "key": "title",
-                  "value": "Inception"
-                }
-              ]
-            }
-          },
-          "response": [],
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "exec": [
-                  "pm.test('Status code is 200', function () {",
-                  "    pm.response.to.have.status(200);",
-                  "});",
-                  "pm.test('Results contain the search term', function () {",
-                  "    var json = pm.response.json();",
-                  "    if (json.length > 0) {",
-                  "        pm.expect(json[0].title.toLowerCase()).to.include('inception');",
-                  "    }",
-                  "});"
-                ],
-                "type": "text/javascript"
-              }
-            }
-          ]
-        },
-        {
-          "name": "Create Movie",
+          "name": "Create a movie",
           "request": {
             "method": "POST",
             "header": [
@@ -86,69 +18,101 @@
                 "value": "application/json"
               }
             ],
+            "url": "{{GATEWAY_URL}}/api/movies/",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"Inception\",\n  \"description\": \"A thief who steals corporate secrets through dream-sharing technology.\"\n}"
-            },
-            "url": {
-              "raw": "{{GATEWAY_URL}}/api/movies",
-              "host": ["{{GATEWAY_URL}}"],
-              "path": ["api", "movies"]
+              "raw": "{\n  \"title\": \"A new movie\",\n  \"description\": \"Very short description\"\n}"
             }
           },
-          "response": [],
           "event": [
             {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status code is 201', function () {",
-                  "    pm.response.to.have.status(201);",
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "const movie = pm.response.json();",
+                  "pm.test(\"Returns the created movie\", () => {",
+                  "    pm.expect(movie.id).to.be.a(\"number\");",
+                  "    pm.expect(movie.title).to.eql(\"A new movie\");",
                   "});",
-                  "pm.test('Response contains message', function () {",
-                  "    var json = pm.response.json();",
-                  "    pm.expect(json.message).to.eql('created');",
-                  "});"
-                ],
-                "type": "text/javascript"
+                  "pm.collectionVariables.set(\"movie_id\", movie.id);"
+                ]
               }
             }
           ]
         },
         {
-          "name": "Get Movie by ID",
+          "name": "Get all movies",
           "request": {
             "method": "GET",
             "header": [],
-            "url": {
-              "raw": "{{GATEWAY_URL}}/api/movies/1",
-              "host": ["{{GATEWAY_URL}}"],
-              "path": ["api", "movies", "1"]
-            }
+            "url": "{{GATEWAY_URL}}/api/movies/"
           },
-          "response": [],
           "event": [
             {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status code is 200', function () {",
-                  "    pm.response.to.have.status(200);",
-                  "});",
-                  "pm.test('Response has id field', function () {",
-                  "    var json = pm.response.json();",
-                  "    pm.expect(json).to.have.property('id');",
-                  "    pm.expect(json).to.have.property('title');",
-                  "    pm.expect(json).to.have.property('description');",
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Contains the last added movie\", () => {",
+                  "    const ids = pm.response.json().map(m => m.id);",
+                  "    pm.expect(ids).to.include(Number(pm.collectionVariables.get(\"movie_id\")));",
                   "});"
-                ],
-                "type": "text/javascript"
+                ]
               }
             }
           ]
         },
         {
-          "name": "Update Movie",
+          "name": "Filter movies by title",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{GATEWAY_URL}}/api/movies?title=new"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Every title contains 'new'\", () => {",
+                  "    const movies = pm.response.json();",
+                  "    pm.expect(movies.length).to.be.above(0);",
+                  "    movies.forEach(m => pm.expect(m.title.toLowerCase()).to.include(\"new\"));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get a movie by id",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{GATEWAY_URL}}/api/movies/{{movie_id}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Returns the right movie\", () => {",
+                  "    pm.expect(pm.response.json().id).to.eql(Number(pm.collectionVariables.get(\"movie_id\")));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Update a movie by id",
           "request": {
             "method": "PUT",
             "header": [
@@ -157,91 +121,111 @@
                 "value": "application/json"
               }
             ],
+            "url": "{{GATEWAY_URL}}/api/movies/{{movie_id}}",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"Inception (Updated)\",\n  \"description\": \"Updated description.\"\n}"
-            },
-            "url": {
-              "raw": "{{GATEWAY_URL}}/api/movies/1",
-              "host": ["{{GATEWAY_URL}}"],
-              "path": ["api", "movies", "1"]
+              "raw": "{\n  \"title\": \"An updated movie\",\n  \"description\": \"Updated description\"\n}"
             }
           },
-          "response": [],
           "event": [
             {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status code is 200', function () {",
-                  "    pm.response.to.have.status(200);",
-                  "});",
-                  "pm.test('Response contains updated message', function () {",
-                  "    var json = pm.response.json();",
-                  "    pm.expect(json.message).to.eql('updated');",
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Movie is updated\", () => {",
+                  "    pm.expect(pm.response.json().title).to.eql(\"An updated movie\");",
                   "});"
-                ],
-                "type": "text/javascript"
+                ]
               }
             }
           ]
         },
         {
-          "name": "Delete Movie by ID",
+          "name": "Delete a movie by id",
           "request": {
             "method": "DELETE",
             "header": [],
-            "url": {
-              "raw": "{{GATEWAY_URL}}/api/movies/1",
-              "host": ["{{GATEWAY_URL}}"],
-              "path": ["api", "movies", "1"]
-            }
+            "url": "{{GATEWAY_URL}}/api/movies/{{movie_id}}"
           },
-          "response": [],
           "event": [
             {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status code is 200', function () {",
-                  "    pm.response.to.have.status(200);",
-                  "});",
-                  "pm.test('Response contains deleted message', function () {",
-                  "    var json = pm.response.json();",
-                  "    pm.expect(json.message).to.eql('deleted');",
-                  "});"
-                ],
-                "type": "text/javascript"
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
               }
             }
           ]
         },
         {
-          "name": "Delete All Movies",
+          "name": "Get a deleted movie returns 404",
           "request": {
-            "method": "DELETE",
+            "method": "GET",
             "header": [],
-            "url": {
-              "raw": "{{GATEWAY_URL}}/api/movies",
-              "host": ["{{GATEWAY_URL}}"],
-              "path": ["api", "movies"]
-            }
+            "url": "{{GATEWAY_URL}}/api/movies/{{movie_id}}"
           },
-          "response": [],
           "event": [
             {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status code is 200', function () {",
-                  "    pm.response.to.have.status(200);",
-                  "});",
-                  "pm.test('Response contains all deleted message', function () {",
-                  "    var json = pm.response.json();",
-                  "    pm.expect(json.message).to.eql('all deleted');",
+                  "pm.test(\"Status is 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create a movie without title returns 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{GATEWAY_URL}}/api/movies/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"description\": \"No title\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Delete all movies",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{GATEWAY_URL}}/api/movies/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.sendRequest(pm.collectionVariables.get(\"GATEWAY_URL\") + \"/api/movies\", (err, res) => {",
+                  "    pm.test(\"No movie left\", () => pm.expect(res.json()).to.eql([]));",
                   "});"
-                ],
-                "type": "text/javascript"
+                ]
               }
             }
           ]
@@ -252,7 +236,7 @@
       "name": "Billing API",
       "item": [
         {
-          "name": "Post Billing Order",
+          "name": "Post an order",
           "request": {
             "method": "POST",
             "header": [
@@ -261,31 +245,49 @@
                 "value": "application/json"
               }
             ],
+            "url": "{{GATEWAY_URL}}/api/billing/",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"user_id\": \"3\",\n  \"number_of_items\": 5,\n  \"total_amount\": 180.0\n}"
-            },
-            "url": {
-              "raw": "{{GATEWAY_URL}}/api/billing",
-              "host": ["{{GATEWAY_URL}}"],
-              "path": ["api", "billing"]
+              "raw": "{\n  \"user_id\": \"20\",\n  \"number_of_items\": \"99\",\n  \"total_amount\": \"250\"\n}"
             }
           },
-          "response": [],
           "event": [
             {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status code is 200', function () {",
-                  "    pm.response.to.have.status(200);",
-                  "});",
-                  "pm.test('Response contains posted message', function () {",
-                  "    var json = pm.response.json();",
-                  "    pm.expect(json.message).to.eql('Message posted');",
-                  "});"
-                ],
-                "type": "text/javascript"
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Message posted\", () => pm.expect(pm.response.json().message).to.eql(\"Message posted\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Post an incomplete order returns 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{GATEWAY_URL}}/api/billing/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"user_id\": \"20\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));"
+                ]
               }
             }
           ]
@@ -297,6 +299,10 @@
     {
       "key": "GATEWAY_URL",
       "value": "http://192.168.56.12:8000"
+    },
+    {
+      "key": "movie_id",
+      "value": "1"
     }
   ]
 }
