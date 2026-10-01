@@ -1,29 +1,21 @@
 #!/usr/bin/env bash
+# inventory-vm: PostgreSQL (movies_db) + Inventory API.
 set -e
+export DEBIAN_FRONTEND=noninteractive
 
-source /vagrant/scripts/common.sh
+apt-get install -y postgresql
 
-echo "Installing PostgreSQL..."
-sudo apt-get install -y postgresql postgresql-contrib
+# Create the database user and the database (skipped if they already exist).
+sudo -u postgres psql -tc "SELECT 1 FROM pg_roles WHERE rolname='$INVENTORY_DB_USER'" | grep -q 1 ||
+    sudo -u postgres psql -c "CREATE USER $INVENTORY_DB_USER WITH PASSWORD '$INVENTORY_DB_PASSWORD';"
+sudo -u postgres psql -tc "SELECT 1 FROM pg_database WHERE datname='$INVENTORY_DB_NAME'" | grep -q 1 ||
+    sudo -u postgres psql -c "CREATE DATABASE $INVENTORY_DB_NAME OWNER $INVENTORY_DB_USER;"
 
-echo "Configuring PostgreSQL..."
-sudo -u postgres psql <<EOF
-CREATE DATABASE movies_db;
-CREATE USER ${DB_USER} WITH PASSWORD '${DB_PASSWORD}';
-ALTER ROLE ${DB_USER} SET client_encoding TO 'utf8';
-ALTER ROLE ${DB_USER} SET default_transaction_isolation TO 'read committed';
-ALTER ROLE ${DB_USER} SET timezone TO 'UTC';
-GRANT ALL PRIVILEGES ON DATABASE movies_db TO ${DB_USER};
-EOF
-
-echo "Setting up app..."
+# Install the app in its own virtual environment and run it with PM2.
 cd /vagrant/srcs/inventory-app
-
 python3 -m venv venv
-source venv/bin/activate
+venv/bin/pip install -q -r requirements.txt
 
-pip install -r requirements.txt
-
-echo "Starting app with PM2..."
-pm2 start server.py --name inventory --interpreter python3
+pm2 delete inventory_app 2> /dev/null || true
+pm2 start server.py --name inventory_app --interpreter venv/bin/python
 pm2 save

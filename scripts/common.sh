@@ -1,17 +1,19 @@
 #!/usr/bin/env bash
-
+# Tools needed on every VM: Python (venv), Node.js and PM2.
 set -e
+export DEBIAN_FRONTEND=noninteractive
 
-source "$(dirname "$0")/load_config.sh"
+apt-get update -y
+apt-get install -y python3 python3-venv python3-pip curl
 
-echo "Updating system..."
-sudo apt-get update -y
+if ! command -v node > /dev/null; then
+    curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
+    apt-get install -y nodejs
+fi
 
-echo "Installing base packages..."
-sudo apt-get install -y python3 python3-pip python3-venv curl git python3-yaml
+if ! command -v pm2 > /dev/null; then
+    npm install -g pm2
+fi
 
-echo "Installing PM2..."
-sudo npm install -g pm2 || true
-
-# Load config.yaml after Python + pyyaml are available
-load_config
+# Restart the PM2 apps automatically when the VM reboots.
+pm2 startup systemd -u root --hp /root > /dev/null
