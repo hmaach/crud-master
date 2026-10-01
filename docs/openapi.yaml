@@ -127,7 +127,7 @@ paths:
       summary: Queue a billing order
       description: |
         The body is published as a JSON message to `billing_queue`. The Billing API
-        reads it, stores it in the `orders` table of `billing_db`, then acknowledges it.
+        reads it, stores it in the `orders` table of `orders_db`, then acknowledges it.
         A `200` only means the message is queued, not that it is already in the database.
       requestBody:
         required: true

@@ -9,7 +9,7 @@ running in its own Vagrant virtual machine.
 |---|---|---|---|
 | **API Gateway** | Single entry point for clients. Forwards `/api/movies` to Inventory over HTTP and pushes `/api/billing` orders to RabbitMQ. | `gateway-vm` | `192.168.56.12:8000` |
 | **Inventory API** | REST CRUD API for movies, stored in PostgreSQL (`movies_db`). | `inventory-vm` | `192.168.56.10:8080` |
-| **Billing API** | No HTTP. Reads orders from the RabbitMQ queue `billing_queue` and saves them in PostgreSQL (`billing_db`). | `billing-vm` | RabbitMQ on `192.168.56.11:5672` |
+| **Billing API** | No HTTP. Reads orders from the RabbitMQ queue `billing_queue` and saves them in PostgreSQL (`orders_db`). | `billing-vm` | RabbitMQ on `192.168.56.11:5672` |
 
 ## Stack
 
@@ -89,7 +89,7 @@ You can open it in [Swagger Editor](https://editor.swagger.io).
 | `title` | varchar(255), required |
 | `description` | text |
 
-`billing_db`, table `orders`:
+`orders_db`, table `orders`:
 
 | Column | Type |
 |---|---|
@@ -100,13 +100,18 @@ You can open it in [Swagger Editor](https://editor.swagger.io).
 
 The tables are created by the apps when they start (`create_all`).
 
+> The subject calls the billing database `billing_db`, but the audit connects to
+> `orders_db`. We use `orders_db` so the audit commands work as written. The name is
+> set by `BILLING_DB_NAME` in `.env`.
+
 ## Testing
 
 ### Postman
 
 Import [`docs/postman-collection.json`](docs/postman-collection.json) into Postman and
 run the collection. It has a test for every endpoint. The `GATEWAY_URL` variable
-points to `http://192.168.56.12:8000`.
+points to `http://192.168.56.12:8000`. To use another address, import
+[`docs/postman-environment.json`](docs/postman-environment.json) and edit it there.
 
 ### Billing resilience
 
@@ -118,9 +123,9 @@ vagrant ssh billing-vm
 sudo pm2 stop billing_app
 # send another order with user_id 22 from the host: the gateway still answers 200
 sudo rabbitmqctl list_queues name messages      # billing_queue has 1 message waiting
-sudo -u postgres psql -d billing_db -c "TABLE orders;"   # user 22 is not there yet
+sudo -u postgres psql -d orders_db -c "TABLE orders;"   # user 22 is not there yet
 sudo pm2 start billing_app
-sudo -u postgres psql -d billing_db -c "TABLE orders;"   # user 22 is now there
+sudo -u postgres psql -d orders_db -c "TABLE orders;"   # user 22 is now there
 ```
 
 You can also publish messages by hand with the RabbitMQ web UI at
@@ -149,7 +154,7 @@ python server.py
 ├── scripts/
 │   ├── common.sh               # every VM: Python, Node.js, PM2
 │   ├── inventory.sh            # PostgreSQL + movies_db + inventory_app
-│   ├── billing.sh              # PostgreSQL + billing_db + RabbitMQ + billing_app
+│   ├── billing.sh              # PostgreSQL + orders_db + RabbitMQ + billing_app
 │   └── gateway.sh              # gateway_app
 ├── srcs/
 │   ├── api-gateway-app/
@@ -170,7 +175,8 @@ python server.py
 │       └── server.py
 └── docs/
     ├── openapi.yaml            # gateway API documentation
-    └── postman-collection.json # Postman tests
+    ├── postman-collection.json # Postman tests
+    └── postman-environment.json
 ```
 
 ## Design choices

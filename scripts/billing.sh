@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# billing-vm: PostgreSQL (billing_db) + RabbitMQ + Billing API.
+# billing-vm: PostgreSQL (orders_db) + RabbitMQ + Billing API.
 set -e
 export DEBIAN_FRONTEND=noninteractive
 
