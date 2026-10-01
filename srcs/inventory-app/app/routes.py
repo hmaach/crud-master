@@ -1,59 +1,66 @@
-from flask import request, jsonify
-from .models import Movie
-from .db import db
+from flask import Blueprint, jsonify, request
+
+from .models import Movie, db
+
+movies = Blueprint("movies", __name__, url_prefix="/api/movies")
 
 
-def register_routes(app):
+def read_movie_body():
+    """Return the JSON body, or None if it is not a JSON object."""
+    data = request.get_json(silent=True)
+    return data if isinstance(data, dict) else None
 
-    @app.route("/api/movies", methods=["GET"])
-    def get_movies():
-        title = request.args.get("title")
-        query = Movie.query
 
-        if title:
-            query = query.filter(Movie.title.contains(title))
+@movies.get("")
+def list_movies():
+    query = Movie.query
+    title = request.args.get("title")
+    if title:
+        query = query.filter(Movie.title.ilike(f"%{title}%"))
+    return jsonify([movie.to_dict() for movie in query.order_by(Movie.id)])
 
-        movies = query.all()
-        return jsonify(
-            [
-                {"id": m.id, "title": m.title, "description": m.description}
-                for m in movies
-            ]
-        )
 
-    @app.route("/api/movies/<int:id>", methods=["GET"])
-    def get_movie(id):
-        movie = Movie.query.get_or_404(id)
-        return jsonify(
-            {"id": movie.id, "title": movie.title, "description": movie.description}
-        )
+@movies.post("")
+def create_movie():
+    data = read_movie_body()
+    if not data or not data.get("title"):
+        return jsonify({"message": "A JSON body with a 'title' is required"}), 400
 
-    @app.route("/api/movies", methods=["POST"])
-    def create_movie():
-        data = request.json
-        movie = Movie(title=data["title"], description=data.get("description"))
-        db.session.add(movie)
-        db.session.commit()
-        return jsonify({"message": "created"}), 201
+    movie = Movie(title=data["title"], description=data.get("description"))
+    db.session.add(movie)
+    db.session.commit()
+    return jsonify(movie.to_dict()), 201
 
-    @app.route("/api/movies/<int:id>", methods=["PUT"])
-    def update_movie(id):
-        movie = Movie.query.get_or_404(id)
-        data = request.json
-        movie.title = data.get("title", movie.title)
-        movie.description = data.get("description", movie.description)
-        db.session.commit()
-        return jsonify({"message": "updated"})
 
-    @app.route("/api/movies/<int:id>", methods=["DELETE"])
-    def delete_movie(id):
-        movie = Movie.query.get_or_404(id)
-        db.session.delete(movie)
-        db.session.commit()
-        return jsonify({"message": "deleted"})
+@movies.delete("")
+def delete_all_movies():
+    count = Movie.query.delete()
+    db.session.commit()
+    return jsonify({"message": f"{count} movie(s) deleted"})
 
-    @app.route("/api/movies", methods=["DELETE"])
-    def delete_all():
-        Movie.query.delete()
-        db.session.commit()
-        return jsonify({"message": "all deleted"})
+
+@movies.get("/<int:movie_id>")
+def get_movie(movie_id):
+    movie = db.get_or_404(Movie, movie_id)
+    return jsonify(movie.to_dict())
+
+
+@movies.put("/<int:movie_id>")
+def update_movie(movie_id):
+    movie = db.get_or_404(Movie, movie_id)
+    data = read_movie_body()
+    if data is None:
+        return jsonify({"message": "A JSON body is required"}), 400
+
+    movie.title = data.get("title") or movie.title
+    movie.description = data.get("description", movie.description)
+    db.session.commit()
+    return jsonify(movie.to_dict())
+
+
+@movies.delete("/<int:movie_id>")
+def delete_movie(movie_id):
+    movie = db.get_or_404(Movie, movie_id)
+    db.session.delete(movie)
+    db.session.commit()
+    return jsonify({"message": f"Movie {movie_id} deleted"})
